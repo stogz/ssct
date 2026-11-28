@@ -20,6 +20,7 @@
   --chart-line: var(--chart-line-l, #16a34a);
   --chart-point: #a3a3a3;
   --chart-band: rgba(115, 115, 115, .13); /* the on-track range: a wash of the plan line's grey */
+  --streak: #ea580c; /* the lit streak flame; a deeper orange on light backgrounds */
   --radius: 14px;
   --topbar-h: calc(64px + env(safe-area-inset-top));
   color-scheme: light;
@@ -44,6 +45,7 @@
     --chart-line: var(--chart-line-d, #1eaf52);
     --chart-point: #737373;
     --chart-band: rgba(163, 163, 163, .15);
+    --streak: #fb923c;
     color-scheme: dark;
   }
 }
@@ -65,6 +67,7 @@
   --chart-line: var(--chart-line-d, #1eaf52);
   --chart-point: #737373;
   --chart-band: rgba(163, 163, 163, .15);
+  --streak: #fb923c;
   color-scheme: dark;
 }
 /* No double-tap to zoom (iOS Safari); pinch zoom still works. */
@@ -90,8 +93,8 @@ button, input, select { font: inherit; color: inherit; }
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   background: var(--bg);
 }
-.topbar h1 { grid-column: 1; font-size: 22px; margin: 0; white-space: nowrap; }
-.datenav { grid-column: 2; display: flex; align-items: center; gap: 4px; justify-content: center; }
+.topbar h1 { grid-column: 1; grid-row: 1; font-size: 22px; margin: 0; white-space: nowrap; }
+.datenav { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 4px; justify-content: center; }
 .datenav button { background: none; border: 0; font-size: 26px; padding: 4px 14px; cursor: pointer; }
 .datenav button:disabled { opacity: .25; }
 .datenav .datelabel { font-size: 18px; font-weight: 600; min-width: 130px; }
@@ -99,12 +102,24 @@ button, input, select { font: inherit; color: inherit; }
 .datenav.history #prevDay, .datenav.history #nextDay { visibility: hidden; }
 .datenav.history .datelabel:disabled { opacity: 1; cursor: default; }
 .icon-btn {
-  grid-column: 3; justify-self: end; display: grid; place-items: center;
+  grid-column: 3; grid-row: 1; justify-self: end; display: grid; place-items: center;
   width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px;
   background: none; color: var(--text); cursor: pointer;
 }
 .icon-btn .icon { width: 22px; height: 22px; }
 .icon-btn.active { color: var(--accent-fg); }
+/* Tracking streak, top left on Today: grey until today has food in it */
+.streak {
+  grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 3px;
+  height: 40px; padding: 0 10px 0 4px; border: 0; border-radius: 12px; background: none;
+  color: var(--text); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.streak[hidden] { display: none; }
+.streak .icon { width: 24px; height: 24px; color: var(--muted); }
+.streak.lit .icon { color: var(--streak); }
+.streak.bump .icon { animation: streak-bump .7s ease; }
+@keyframes streak-bump { 0%, 100% { transform: scale(1); } 35% { transform: scale(1.4) rotate(-8deg); } }
+@media (prefers-reduced-motion: reduce) { .streak.bump .icon { animation: none; } }
 
 main { max-width: 640px; margin: 0 auto; padding: 0 16px; }
 .card { background: var(--card); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; border: 1px solid var(--line); }
@@ -228,7 +243,6 @@ main { max-width: 640px; margin: 0 auto; padding: 0 16px; }
 .list .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .kcal { font-weight: 700; text-align: right; font-size: 18px; }
 .list .kcal small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
-.list.compact { max-height: 55vh; overflow-y: auto; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -280,6 +294,7 @@ main { max-width: 640px; margin: 0 auto; padding: 0 16px; }
 .icon-none { -webkit-mask-image: url(icons/ui/none.svg); mask-image: url(icons/ui/none.svg); }
 .icon-scale { -webkit-mask-image: url(icons/ui/scale.svg); mask-image: url(icons/ui/scale.svg); }
 .icon-target { -webkit-mask-image: url(icons/ui/target.svg); mask-image: url(icons/ui/target.svg); }
+.icon-fire { -webkit-mask-image: url(icons/ui/fire.svg); mask-image: url(icons/ui/fire.svg); }
 .link .icon { width: 16px; height: 16px; }
 
 /* Bottom sheets */
@@ -297,7 +312,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 dialog.sheet, dialog.sheet .list { overscroll-behavior: contain; }
 /* Same height however many foods match, so searching never pulls it down behind the keyboard. */
 #addDialog[open] { display: flex; flex-direction: column; height: 85vh; height: 85dvh; overflow: hidden; }
-#addDialog .list.compact { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
+#addDialog .results { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+/* Search results from the USDA food list, under your own foods */
+.list-head { margin: 14px 2px 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.usda [data-usda-status]:empty { display: none; }
 .sheet-date { margin: 2px 0 0; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sheet-head h2 { margin: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -390,18 +409,19 @@ legend { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
 .legend .key.plan { width: 16px; border-top: 1.5px dashed var(--muted); }
 .legend .key.band { width: 16px; height: 10px; border-radius: 3px; background: var(--chart-band); }
 
-/* Projections: where the plan has you today, in 7 and 30 days, and in a number of days you pick */
-.projections { list-style: none; margin: 4px 0 0; padding: 0; }
-.projections li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-.projections li:first-child { border-top: 0; }
-.projections .when { font-weight: 600; }
-.projections .proj { text-align: right; font-variant-numeric: tabular-nums; }
-.projections .proj b { display: block; font-size: 17px; }
-#projectionDays {
-  width: 3.6em; margin: 0 4px; padding: 4px 6px; text-align: center; font-size: 16px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); -moz-appearance: textfield;
-}
-#projectionDays::-webkit-inner-spin-button, #projectionDays::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Advice when you're well ahead or behind: new plans that fit how it's going */
+.advice p { margin: 0 0 12px; }
+.advice #adviceNote { margin: 4px 0 0; }
+.advice #adviceNote:empty { display: none; }
+
+/* Projections: where the plan has you in 7 and in 30 days, side by side */
+.proj-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.proj-tile { min-width: 0; padding: 12px; border-radius: 12px; background: var(--bg); }
+.proj-when { font-size: 13px; font-weight: 600; color: var(--muted); }
+.proj-when span { font-weight: 400; }
+.proj-value { margin: 4px 0 2px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.proj-detail { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#projectionNote { margin: 10px 0 0; }
 
 /* My Foods: + logs the food without opening it */
 .quick-add {

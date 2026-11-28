@@ -86,3 +86,26 @@ test('sum, dates and unit words', () => {
   assert.equal(normalizeUnit('Scoops'), 'scoop');
   assert.equal(normalizeUnit('chips'), null);
 });
+
+test('a food’s own portions (from the USDA list) work as units', async () => {
+  const { PORTION, portionGrams } = await import('../js/units.js');
+  const carrots = {
+    servingAmount: 85, servingUnit: 'g', calories: 32.3, protein: 0.7, carbs: 7.7, fat: 0.1,
+    portions: [{ name: 'baby carrot', grams: 10 }, { name: 'cup, chopped', grams: 128 }, { name: 'medium', grams: 10 }],
+  };
+  assert.deepEqual(compatibleUnits(carrots).filter((u) => u.startsWith(PORTION)), ['portion:baby carrot', 'portion:cup, chopped', 'portion:medium']);
+  assert.equal(portionGrams(carrots, 'portion:cup, chopped'), 128);
+  assert.deepEqual(nutritionFor(carrots, 8, 'portion:baby carrot'), nutritionFor(carrots, 80, 'g'));
+  assert.equal(nutritionFor(carrots, 1, 'portion:cup, chopped').calories, Math.round((32.3 * 128) / 85));
+  // words
+  assert.equal(unitLabel('portion:baby carrot', 2), 'baby carrots');
+  assert.equal(unitLabel('portion:baby carrot', 1), 'baby carrot');
+  assert.equal(unitLabel('portion:cup, chopped', 3), 'cups, chopped');
+  assert.equal(unitLabel('portion:medium', 2), 'medium');
+  assert.equal(unitLabel('portion:patty', 2), 'patties');
+  assert.equal(unitLabel('portion:strip/stick', 2), 'strips/sticks');
+  assert.equal(unitLabel('portion:large (8" long)', 2), 'large (8" long)');
+  // only for foods measured by weight; unknown portions aren't units
+  assert.equal(compatibleUnits({ servingAmount: 1, servingUnit: 'cup', portions: carrots.portions }).some((u) => u.startsWith(PORTION)), false);
+  assert.throws(() => nutritionFor(carrots, 1, 'portion:slice'));
+});

@@ -31,11 +31,38 @@ export const KIND_LABELS = { mass: 'Weight', volume: 'Volume', count: 'Count' };
 // Always available: "serving" means one of the food's own serving size.
 export const SERVING = 'serving';
 
-// Plural only above 1 (and for 0): "⅔ cup", "½ serving", "1½ servings".
+// A food's own portions, from the USDA list: { name: 'baby carrot', grams: 10 }. They're units named
+// "portion:baby carrot" that convert through grams, so they work for foods with a weight measure.
+export const PORTION = 'portion:';
+const portionOf = (food, unit) => (String(unit).startsWith(PORTION)
+  ? (food?.portions || []).find((p) => PORTION + p.name === unit && p.grams > 0) : null);
+
+// "baby carrot" → "baby carrots", "cup, chopped" → "cups, chopped", "patty" → "patties"; sizes ("medium",
+// "large (8" long)") and abbreviations stay as they are.
+const KEEP = /^(small|medium|large|regular|jumbo|mini|oz|fl|tbsp|tsp|g|lb|nlea)$/i;
+function pluralWord(w) {
+  if (!w || KEEP.test(w) || /s$/i.test(w) || /\d/.test(w)) return w;
+  if (/[^aeiou]y$/i.test(w)) return `${w.slice(0, -1)}ies`;
+  if (/(ch|sh|x|z)$/i.test(w)) return `${w}es`;
+  if (/^(lea|loa)f$/i.test(w)) return `${w.slice(0, -1)}ves`;
+  return `${w}s`;
+}
+function pluralPortion(name) {
+  const [, head, rest = ''] = name.match(/^([^,(]*?)(\s*[,(].*)?$/) || [null, name];
+  const words = head.split(' ');
+  words[words.length - 1] = words[words.length - 1].split('/').map(pluralWord).join('/'); // "strips/sticks"
+  return words.join(' ') + rest;
+}
+
+// Plural only above 1 (and for 0): "⅔ cup", "½ serving", "1½ servings", "2 baby carrots".
 export function unitLabel(unit, amount = 1) {
   const n = Number(amount);
   const many = n > 1 || n === 0;
   if (unit === SERVING) return many ? 'servings' : 'serving';
+  if (String(unit).startsWith(PORTION)) {
+    const name = unit.slice(PORTION.length);
+    return many ? pluralPortion(name) : name;
+  }
   const u = UNITS[unit];
   if (!u) return unit;
   return many && u.plural ? u.plural : u.label;
@@ -61,7 +88,7 @@ export function servingMeasures(food) {
   return out;
 }
 
-// Units a food can be logged in.
+// Units a food can be logged in, its own portions last.
 export function compatibleUnits(food) {
   const units = [SERVING];
   for (const [, servingUnit] of servingMeasures(food)) {
@@ -69,14 +96,22 @@ export function compatibleUnits(food) {
       if (convertible(u, servingUnit) && !units.includes(u)) units.push(u);
     }
   }
+  if (units.includes('g')) {
+    for (const p of food.portions || []) if (p.grams > 0 && !units.includes(PORTION + p.name)) units.push(PORTION + p.name);
+  }
   return units;
 }
+
+// The grams in one of a food's portions, or null if `unit` isn't one.
+export const portionGrams = (food, unit) => portionOf(food, unit)?.grams ?? null;
 
 // How many servings of `food` is `amount` of `unit`?
 export function toServings(amount, unit, food) {
   amount = Number(amount);
   if (!isFinite(amount) || amount < 0) return 0;
   if (unit === SERVING) return amount;
+  const portion = portionOf(food, unit);
+  if (portion) return toServings(amount * portion.grams, 'g', food);
   const measure = servingMeasures(food).find(([, u]) => convertible(unit, u));
   if (!measure) throw new Error(`Can't measure this food in ${unitLabel(unit)}`);
   const [servingAmount, servingUnit] = measure;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   restingCalories, maintenance, trendAt, bodyFatAt, goalProgress, calorieTarget, daysBetween, addDays, suggestedExtras,
   normalizeGoal, goalRecord, goalStart, planAt, weightBand, BODY_FAT_BAND, weightAtBodyFat,
+  recentPace, planAdvice, healthyFloor,
   kgToLb, lbToKg, cmFromFeetInches, feetInchesFromCm,
 } from '../js/plan.js';
 
@@ -198,4 +199,62 @@ test('suggested sodium, sugar and fiber', () => {
   assert.deepEqual(suggestedExtras({ age: 30, sex: 'male' }), { sodium: 2300, sugar: 50, fiber: 38 });
   assert.deepEqual(suggestedExtras({ age: 55, sex: 'female' }), { sodium: 2300, sugar: 50, fiber: 21 });
   assert.deepEqual(suggestedExtras({}), { sodium: 2300, sugar: 50, fiber: 28 });
+});
+
+test('recent pace: the trend over the last 4 weeks of the plan', () => {
+  const days = (n, f) => Array.from({ length: n }, (_, i) => ({ date: addDays('2026-11-01', i), value: f(i) }));
+  const steady = days(28, (i) => 100 - i * 0.1); // 0.7 a week
+  close(recentPace(steady, '2026-11-28', '2026-11-01').perDay, -0.1, 1e-9);
+  assert.equal(recentPace(steady, '2026-11-28', '2026-11-01').days, 27);
+  // only since the plan started, and only the last 28 days
+  close(recentPace(days(60, (i) => (i < 40 ? 100 : 100 - (i - 40) * 0.2)), addDays('2026-11-01', 59), addDays('2026-11-01', 40)).perDay, -0.2, 1e-9);
+  // too soon: under 2 weeks, or under 4 readings
+  assert.equal(recentPace(days(10, (i) => 100 - i * 0.1), '2026-11-10', '2026-11-01'), null);
+  assert.equal(recentPace([{ date: '2026-11-01', value: 100 }, { date: '2026-11-10', value: 99 }, { date: '2026-11-20', value: 98 }], '2026-11-20', '2026-11-01'), null);
+});
+
+test('plan advice when well off the plan', () => {
+  // 100 → 90 kg over 70 days (1 kg a week), 28 days in
+  const goal = { metric: 'weight', start: 100, startDate: '2026-11-01', target: 90, targetDate: '2027-01-10' };
+  const today = '2026-11-29';
+  const on = (value) => [{ date: today, value }];
+  const progressAt = (value) => goalProgress(goal, on(value), today, weightBand(value));
+  // behind: 98 where the plan says 96, losing 0.5 kg a week
+  const slow = { perDay: -0.5 / 7, days: 27 };
+  const behind = planAdvice(goal, progressAt(98), slow, today, 60);
+  assert.equal(behind.status, 'behind');
+  close(behind.gap, 2);
+  const date = behind.options.find((o) => o.type === 'date');
+  assert.equal(date.date, addDays(today, 112)); // 8 kg at 0.5 a week
+  const target = behind.options.find((o) => o.type === 'target');
+  close(target.target, 98 - 0.5 * 6); // 42 days left at 0.5 a week
+  // ahead: 94 where the plan says 96, losing 1.5 kg a week
+  const fast = { perDay: -1.5 / 7, days: 27 };
+  const ahead = planAdvice(goal, progressAt(94), fast, today, 60);
+  assert.equal(ahead.status, 'ahead');
+  assert.equal(ahead.options.find((o) => o.type === 'date').date, addDays(today, 19)); // 4 kg at 1.5 a week, sooner
+  close(ahead.options.find((o) => o.type === 'target').target, 94 - 1.5 * 6); // 85 by the date
+  // a further goal never goes past the healthy floor, and isn't offered without one
+  close(planAdvice(goal, progressAt(94), fast, today, 88).options.find((o) => o.type === 'target').target, 88);
+  assert.equal(planAdvice(goal, progressAt(94), fast, today, null).options.some((o) => o.type === 'target'), false);
+  // stalled: a new date at the plan's own pace, no new goal
+  const stalled = planAdvice(goal, progressAt(99.5), { perDay: 0.01, days: 27 }, today, 60);
+  assert.deepEqual(stalled.options, [{ type: 'date', date: addDays(today, 67), atPlanPace: true }]); // 9.5 kg at 1/7 a day
+  // on track, too early, or no pace yet: nothing
+  assert.equal(planAdvice(goal, progressAt(96), slow, today, 60), null);
+  assert.equal(planAdvice(goal, progressAt(98), slow, '2026-11-10', 60), null);
+  assert.equal(planAdvice(goal, progressAt(98), null, today, 60), null);
+  // past the date: a new date only
+  const late = { ...goal, targetDate: '2026-11-25' };
+  const overdue = planAdvice(late, goalProgress(late, on(93), today, weightBand(93)), slow, today, 60);
+  assert.equal(overdue.status, 'overdue');
+  assert.deepEqual(overdue.options.map((o) => o.type), ['date']);
+});
+
+test('healthy floor for suggested goals', () => {
+  close(healthyFloor('weight', { heightCm: 180 }), 59.94);
+  assert.equal(healthyFloor('weight', {}), null);
+  assert.equal(healthyFloor('bodyFat', { sex: 'male' }), 8);
+  assert.equal(healthyFloor('bodyFat', { sex: 'female' }), 15);
+  assert.equal(healthyFloor('bodyFat', {}), null);
 });

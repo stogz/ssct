@@ -153,6 +153,63 @@ export function goalProgress(goal, readings, today, band) {
   return { current, losing, totalDays, daysLeft, planPerDay, neededPerDay, expected: current - diff, diff, band, remaining, status };
 }
 
+// ----- when you're well ahead of or behind your plan -----
+// Your recent pace: the straight line through your readings ({ date, value }, oldest first) over the last
+// 4 weeks of the plan, in units a day. null until there are 2 weeks and 4 readings to go on.
+export function recentPace(readings, today, startDate, days = 28) {
+  const windowStart = addDays(today, 1 - days);
+  const from = windowStart > startDate ? windowStart : startDate;
+  const rs = readings.filter((r) => r.date >= from && r.date <= today);
+  if (rs.length < 4) return null;
+  const span = daysBetween(rs[0].date, rs[rs.length - 1].date);
+  if (span < 13) return null;
+  const xs = rs.map((r) => daysBetween(from, r.date));
+  const mx = mean(xs);
+  const my = mean(rs.map((r) => r.value));
+  let num = 0;
+  let den = 0;
+  rs.forEach((r, i) => { num += (xs[i] - mx) * (r.value - my); den += (xs[i] - mx) ** 2; });
+  return { perDay: num / den, days: span };
+}
+
+// Ways to change the plan when it doesn't fit how things are going: you're outside the on-track range, or
+// the date has passed. Each starts a new plan from today, from where you are:
+//  - { type: 'date', date }: same goal, by the date your recent pace gets you there (or the plan's own
+//    pace, `atPlanPace`, if you've stalled)
+//  - { type: 'target', target }: same date, the goal your recent pace reaches by then. A goal further than
+//    the one you have (when you're ahead) only within `floor` (losing) — no floor, no suggestion.
+// Nothing in the first 2 weeks, while early water-weight swings would mislead.
+export function planAdvice(goal, progress, pace, today, floor = null) {
+  if (!progress || !['behind', 'ahead', 'overdue'].includes(progress.status) || !pace) return null;
+  if (daysBetween(goal.startDate, today) < 14) return null;
+  const dir = goal.target < goal.start ? -1 : 1;
+  const toGo = goal.target - progress.current; // same sign as dir while the goal is still ahead of you
+  const moving = pace.perDay * dir > Math.abs(progress.planPerDay) * 0.1; // at a tenth of the plan's pace or more
+  const options = [];
+  if (toGo * dir > 0) {
+    const perDay = moving ? pace.perDay : progress.planPerDay;
+    const days = Math.ceil(toGo / perDay);
+    const date = addDays(today, days);
+    if (days >= 7 && days <= 3 * 365 && Math.abs(daysBetween(goal.targetDate, date)) >= 7) {
+      options.push({ type: 'date', date, atPlanPace: !moving });
+    }
+  }
+  if (progress.status !== 'overdue' && progress.daysLeft >= 14 && moving) {
+    let target = progress.current + pace.perDay * progress.daysLeft;
+    const further = (target - goal.target) * dir > 0;
+    if (further && dir < 0) target = floor == null ? null : Math.max(target, floor);
+    if (target != null && Math.abs(target - goal.target) >= progress.band) options.push({ type: 'target', target });
+  }
+  return options.length ? { status: progress.status, gap: progress.diff, pace, options } : null;
+}
+
+// The furthest goal advice will suggest when losing: a BMI of 18.5 for weight (it needs your height), and
+// 8% (men) or 15% (women) body fat. null when it can't tell.
+export function healthyFloor(metric, profile) {
+  if (metric === 'bodyFat') return profile?.sex === 'male' ? 8 : profile?.sex === 'female' ? 15 : null;
+  return profile?.heightCm > 0 ? 18.5 * (profile.heightCm / 100) ** 2 : null;
+}
+
 // What you'd weigh at `targetPct` body fat if your lean mass (everything but fat) stays the same.
 export function weightAtBodyFat(weightKg, bodyFatPct, targetPct) {
   return (weightKg * (1 - bodyFatPct / 100)) / (1 - targetPct / 100);
