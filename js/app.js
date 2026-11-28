@@ -7,8 +7,8 @@ import {
 import { PRESETS, MACROS, EXTRAS, goalsFromCalories, customGoals, macroSplit, normalizeGoals, normalizeExtras } from './goals.js';
 import {
   ACTIVITY, kgToLb, lbToKg, cmFromFeetInches, feetInchesFromCm, daysBetween, addDays,
-  trendAt, bodyFatAt, maintenance, normalizeGoal, goalRecord, goalStart, goalProgress, weightTolerance,
-  BODY_FAT_TOLERANCE, weightAtBodyFat, calorieTarget, suggestedExtras,
+  trendAt, bodyFatAt, maintenance, normalizeGoal, goalRecord, goalStart, planAt, goalProgress, weightBand,
+  BODY_FAT_BAND, weightAtBodyFat, calorieTarget, suggestedExtras,
 } from './plan.js';
 import { FOOD_EMOJI_GROUPS, sanitizeEmoji, emojiName } from './food-emojis.js';
 import { ACCENTS, ACCENT_VARS, accentVars, parseHex } from './colors.js';
@@ -94,11 +94,11 @@ function currentPlan() {
   let progress = null;
   let perWeekKg = 0; // the weight change the calories aim for
   if (goal?.metric === 'weight' && trend) {
-    progress = goalProgress(goal, trend.kg, today, weightTolerance(trend.kg));
+    progress = goalProgress(goal, trend.readings, today, weightBand(trend.kg));
     // Aim for the pace that still finishes on time, so being behind or ahead adjusts the calories.
     perWeekKg = progress.neededPerDay * 7;
   } else if (goal?.metric === 'bodyFat' && trend && bodyFat) {
-    progress = goalProgress(goal, bodyFat.pct, today, BODY_FAT_TOLERANCE);
+    progress = goalProgress(goal, bodyFat.readings, today, BODY_FAT_BAND);
     // Calories aim for what you'd weigh at the goal body fat, keeping the lean mass you have now.
     progress.leanKg = trend.kg * (1 - bodyFat.pct / 100);
     progress.goalKg = weightAtBodyFat(trend.kg, bodyFat.pct, goal.target);
@@ -229,6 +229,12 @@ function prettyDate(key) {
   if (y !== new Date().getFullYear()) opts.year = 'numeric';
   return date.toLocaleDateString(undefined, opts);
 }
+
+// For the middle of a sentence: "today", "yesterday", "Wed, Nov 26"
+const dayInSentence = (key) => {
+  const day = prettyDate(key);
+  return ['Today', 'Yesterday'].includes(day) ? day.toLowerCase() : day;
+};
 
 const amountText = (amount, unit) => `${formatAmount(amount, unit)} ${unitLabel(unit, amount)}`;
 
@@ -458,7 +464,8 @@ function weightRow(w) {
 }
 
 // ---------- foods ----------
-function foodItem(f) {
+// `quickAdd`: a + button that logs the food (My Foods, where tapping the row edits it).
+function foodItem(f, quickAdd = false) {
   return `
     <li data-id="${f.id}">
       ${avatar(f.name, f.emoji)}
@@ -467,6 +474,7 @@ function foodItem(f) {
         <div class="muted small">${esc(servingText(f))} · ${macroLine(f)}</div>
       </div>
       <div class="kcal">${Math.round(f.calories)}<small>kcal</small></div>
+      ${quickAdd ? `<button type="button" class="quick-add" data-add aria-label="Add ${esc(f.name)}">+</button>` : ''}
     </li>`;
 }
 
@@ -492,7 +500,7 @@ async function loadFoodsByUse() {
 async function renderFoods() {
   await loadFoodsByUse();
   const list = filterFoods($('#foodSearch').value);
-  $('#foodList').innerHTML = list.map(foodItem).join('');
+  $('#foodList').innerHTML = list.map((f) => foodItem(f, true)).join('');
   $('#emptyFoods').hidden = state.foods.length > 0;
 }
 
@@ -547,6 +555,7 @@ async function renderGoalsPage() {
   await loadWeights();
   const plan = currentPlan();
   renderProgress(plan);
+  renderProjections(plan);
   renderGoalForm(plan);
   renderGoals();
   renderProfile(plan);
@@ -685,10 +694,14 @@ function chartData(plan) {
     value: weightMode ? toWeightUnit(trendAt(state.weights, p.date).kg) : bodyFatAt(state.weights, p.date).pct,
   }));
   const inUnit = (v) => (weightMode ? toWeightUnit(v) : v);
-  const planLine = goal?.metric === metric
+  const planShown = goal?.metric === metric;
+  const planLine = planShown
     ? [{ date: goal.startDate, value: inUnit(goal.start) }, { date: goal.targetDate, value: inUnit(goal.target) }]
     : null;
-  return { weightMode, start, end, today, points, line, planLine, unit: weightMode ? weightUnit() : '%' };
+  // The on-track range: the plan, give or take the band.
+  const band = planShown && plan.progress ? inUnit(plan.progress.band) : 0;
+  const planOn = (date) => (planShown && date >= goal.startDate ? inUnit(planAt(goal, date)) : null);
+  return { weightMode, start, end, today, points, line, planLine, band, planOn, unit: weightMode ? weightUnit() : '%' };
 }
 
 // Round gridline values covering lo..hi.
@@ -738,7 +751,7 @@ function renderChart(plan) {
     const at = (date) => a.value + (b.value - a.value) * (daysBetween(a.date, date) / Math.max(1, daysBetween(a.date, b.date)));
     const from = a.date > data.start ? a.date : data.start;
     const to = b.date < data.end ? b.date : data.end;
-    if (from <= to) values.push(at(from), at(to));
+    if (from <= to) values.push(at(from) + data.band, at(from) - data.band, at(to) + data.band, at(to) - data.band);
   }
   let lo = Math.min(...values);
   let hi = Math.max(...values);
@@ -765,6 +778,11 @@ function renderChart(plan) {
     const tx = r1(x(data.today));
     svg.push(`<line class="today" x1="${tx}" x2="${tx}" y1="${pad.t}" y2="${pad.t + plotH}"/><text class="tick" x="${tx + 4}" y="${pad.t + 10}">Today</text>`);
   }
+  if (data.planLine && data.band) {
+    const [a, b] = data.planLine;
+    const corners = [[a.date, a.value + data.band], [b.date, b.value + data.band], [b.date, b.value - data.band], [a.date, a.value - data.band]];
+    svg.push(`<polygon class="band" clip-path="url(#plotClip)" points="${corners.map(([d, v]) => `${r1(x(d))},${r1(y(v))}`).join(' ')}"/>`);
+  }
   if (data.planLine) {
     const [a, b] = data.planLine;
     svg.push(`<line class="plan" clip-path="url(#plotClip)" x1="${r1(x(a.date))}" y1="${r1(y(a.value))}" x2="${r1(x(b.date))}" y2="${r1(y(b.value))}"/>`);
@@ -789,13 +807,14 @@ function renderChart(plan) {
   box.chart = {
     width: W,
     unit: data.unit,
-    points: data.points.map((p) => ({ ...p, px: x(p.date), py: y(p.value), trend: trendOn.get(p.date) })),
+    points: data.points.map((p) => ({ ...p, px: x(p.date), py: y(p.value), trend: trendOn.get(p.date), plan: data.planOn(p.date) })),
     index: data.points.length - 1,
   };
   $('#chartLegend').innerHTML = `
     <span><i class="key dot"></i>${data.weightMode ? 'Weigh-in' : 'Reading'}</span>
     <span><i class="key line"></i>7-day average</span>
-    ${data.planLine ? '<span><i class="key plan"></i>Plan</span>' : ''}`;
+    ${data.planLine ? '<span><i class="key plan"></i>Plan</span>' : ''}
+    ${data.planLine && data.band ? '<span><i class="key band"></i>On-track range</span>' : ''}`;
 }
 
 // Crosshair + tooltip on the nearest reading (pointer or arrow keys).
@@ -815,9 +834,10 @@ function showChartPoint(i) {
   const tip = box.querySelector('.chart-tip');
   tip.replaceChildren();
   const value = document.createElement('b');
-  value.textContent = c.unit === '%' ? `${fmt(p.value)}%` : `${fmt(p.value)} ${c.unit}`;
+  const num = (v) => (c.unit === '%' ? fmt(v) : v.toFixed(1)); // weights always show one decimal, as elsewhere
+  value.textContent = c.unit === '%' ? `${num(p.value)}%` : `${num(p.value)} ${c.unit}`;
   const detail = document.createElement('span');
-  detail.textContent = `${shortDate(p.date)}${p.trend != null ? ` · avg ${fmt(p.trend)}` : ''}`;
+  detail.textContent = `${shortDate(p.date)}${p.trend != null ? ` · avg ${num(p.trend)}` : ''}${p.plan != null ? ` · plan ${num(p.plan)}` : ''}`;
   tip.append(value, detail);
   tip.hidden = false;
   const scale = box.clientWidth / c.width || 1;
@@ -831,6 +851,47 @@ function hideChartPoint() {
   if (cross) cross.style.display = 'none';
   const tip = box.querySelector('.chart-tip');
   if (tip) tip.hidden = true;
+}
+
+// ----- projections: where the plan has you on coming days -----
+const PROJECTION_KEY = 'ssct-projection-days'; // the custom row's number of days, saved on this device
+const validDays = (v) => (/^\d+$/.test(String(v).trim()) && Number(v) >= 1 && Number(v) <= 999 ? Number(v) : null);
+function getProjectionDays() {
+  try { return validDays(localStorage.getItem(PROJECTION_KEY) ?? '') ?? 14; } catch { return 14; }
+}
+
+// "Sat, Dec 5" (with the year when it isn't this year)
+function dayDate(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (y !== new Date().getFullYear()) opts.year = 'numeric';
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+}
+
+function renderProjections(plan) {
+  const { goal: g, progress: p } = plan;
+  const card = $('#projectionCard');
+  card.hidden = !(g && p && p.daysLeft > 0); // until the goal's date
+  if (card.hidden) return;
+  const weight = g.metric === 'weight';
+  const num = (v) => (weight ? toWeightUnit(v).toFixed(1) : fmt(v));
+  const unit = weight ? ` ${weightUnit()}` : '%';
+  $('#projectionTitle').textContent = weight ? 'Projected weight' : 'Projected body fat';
+  $('#projectionNote').textContent = weight
+    ? `Where your plan has you. Within ${num(p.band)}${unit} either way (about 1% of your weight) is on track, since weight goes up and down from day to day.`
+    : `Where your plan has you. Within ${num(p.band)}${unit} either way is on track, since body fat readings go up and down from day to day.`;
+  const input = $('#projectionDays');
+  if (input !== document.activeElement) input.value = getProjectionDays();
+  for (const li of document.querySelectorAll('#projectionList li')) {
+    const days = li.dataset.days === 'custom' ? validDays(input.value) : Number(li.dataset.days);
+    const date = days == null ? null : addDays(plan.today, days);
+    const target = date && planAt(g, date);
+    li.querySelector('[data-date]').textContent = date ? dayDate(date) : '';
+    li.querySelector('[data-value]').textContent = date ? `${num(target)}${unit}` : '–';
+    li.querySelector('[data-range]').textContent = !date ? ''
+      : date > g.targetDate ? `your goal, from ${shortDate(g.targetDate)}`
+        : `${num(target - p.band)}–${num(target + p.band)}${unit}`;
+  }
 }
 
 // ----- weight or body fat goal -----
@@ -1041,7 +1102,7 @@ function openAddSheet() {
 async function renderAddList() {
   await loadFoodsByUse();
   const list = filterFoods($('#addSearch').value);
-  $('#addList').innerHTML = list.map(foodItem).join('');
+  $('#addList').innerHTML = list.map((f) => foodItem(f)).join('');
   $('#addEmpty').hidden = state.foods.length > 0;
 }
 
@@ -1238,8 +1299,8 @@ function openPortion(ctx) {
   $('#portionChips').innerHTML = [0.5, 1, 1.5, 2]
     .map((n) => `<button type="button" data-servings="${n}">${amountText(n, SERVING)}</button>`)
     .join('');
-  const day = prettyDate(state.date);
-  $('#portionSubmitBtn').textContent = ctx.entry ? 'Update' : day === 'Today' ? 'Add' : `Add to ${day}`;
+  const day = dayInSentence(state.date);
+  $('#portionSubmitBtn').textContent = ctx.entry ? 'Update' : day === 'today' ? 'Add' : `Add to ${day}`;
   $('#deleteEntryBtn').hidden = !ctx.entry;
   updatePortionPreview();
   openSheet($('#portionDialog'));
@@ -1300,10 +1361,17 @@ async function submitPortion() {
       },
       ...n,
     });
-    if (f.id) await db.putFood({ ...f, lastUsed: Date.now() });
+    if (f.id) {
+      f.lastUsed = Date.now(); // the copy in the list too, so editing it next doesn't undo this
+      await db.putFood({ ...f });
+    }
   }
   protectStorage();
   $('#portionDialog').close();
+  if (portionCtx.stay) {
+    // Quick add from My Foods: stay put (the list keeps its order until you come back to it).
+    return toast(`Added ${n.calories} kcal to ${dayInSentence(state.date)}`);
+  }
   toast(portionCtx.entry ? 'Updated' : `Added ${n.calories} kcal`);
   if (state.view !== 'today') showView('today'); else render();
 }
@@ -1455,6 +1523,16 @@ function wire() {
     resizeTimer = setTimeout(() => { if (state.view === 'goals') renderChart(currentPlan()); }, 150);
   });
 
+  // Goals page: projections
+  $('#projectionDays').addEventListener('input', (e) => {
+    const days = validDays(e.target.value);
+    if (days) {
+      try { localStorage.setItem(PROJECTION_KEY, String(days)); } catch { /* still used until the page closes */ }
+    }
+    renderProjections(currentPlan());
+  });
+  $('#projectionDays').addEventListener('blur', () => renderProjections(currentPlan())); // tidy up a blank box
+
   // Goals page: weight or body fat goal
   $('#goalMetric').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-metric]');
@@ -1566,7 +1644,10 @@ function wire() {
   $('#foodList').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]');
     const food = li && state.foods.find((f) => f.id === li.dataset.id);
-    if (food) openFoodEditor('edit', food);
+    if (!food) return;
+    // + logs it to the day open on Today, staying on My Foods; the rest of the row edits the food
+    if (e.target.closest('[data-add]')) openPortion({ food, stay: true });
+    else openFoodEditor('edit', food);
   });
 
   // Food editor

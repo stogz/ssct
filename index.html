@@ -127,6 +127,31 @@
         <div class="legend" id="chartLegend"></div>
         <p class="empty" id="chartEmpty" hidden></p>
       </div>
+      <div class="card" id="projectionCard" hidden>
+        <h2 class="card-title" id="projectionTitle">Projected weight</h2>
+        <p class="muted small" id="projectionNote"></p>
+        <ul class="projections" id="projectionList">
+        <li data-days="0">
+          <div class="grow"><div class="when">Today</div><div class="muted small" data-date></div></div>
+          <div class="proj"><b data-value></b><span class="muted small" data-range></span></div>
+        </li>
+        <li data-days="7">
+          <div class="grow"><div class="when">In 7 days</div><div class="muted small" data-date></div></div>
+          <div class="proj"><b data-value></b><span class="muted small" data-range></span></div>
+        </li>
+        <li data-days="30">
+          <div class="grow"><div class="when">In 30 days</div><div class="muted small" data-date></div></div>
+          <div class="proj"><b data-value></b><span class="muted small" data-range></span></div>
+        </li>
+        <li data-days="custom">
+          <div class="grow">
+            <label class="when">In <input id="projectionDays" type="number" min="1" max="999" step="1" inputmode="numeric"> days</label>
+            <div class="muted small" data-date></div>
+          </div>
+          <div class="proj"><b data-value></b><span class="muted small" data-range></span></div>
+        </li>
+        </ul>
+      </div>
       <div class="card">
         <h2 class="card-title">Goal</h2>
         <div class="segmented two" id="goalMetric" role="group" aria-label="Goal for">
@@ -283,7 +308,7 @@
         </div>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
-      <p class="credits muted small">Version 9 · Icons by <a href="https://www.streamlinehq.com" target="_blank" rel="noopener">Streamline</a></p>
+      <p class="credits muted small">Version 10 · Icons by <a href="https://www.streamlinehq.com" target="_blank" rel="noopener">Streamline</a></p>
     </section>
   </main>
 

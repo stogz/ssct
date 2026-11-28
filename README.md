@@ -10,14 +10,15 @@ A tiny calorie and macro tracker that runs in your phone's browser and can be in
 - **The + menu**: add a custom food, scan a nutrition label, log your weight, or pick one of your saved foods.
 - **Weight and body fat**: log your weight (lb or kg) and, if you know it, your body fat %. It's saved for the day you're viewing on Today. Logging the same day again replaces it; to change or delete a weigh-in, tap it on that day (History takes you to any day).
 - **Goals**:
-  - a chart of your weight (**WT**) or body fat (**BF%**): each reading plus their 7-day average (which smooths out day-to-day water weight), over your goal, 1 month, 3 months or everything
+  - a chart of your weight (**WT**) or body fat (**BF%**): each reading plus their 7-day average (which smooths out day-to-day water weight), over your goal, 1 month, 3 months or everything. With a goal, the plan shows as a dashed line inside a shaded on-track range
+  - **projections**: where your plan has you today, in 7 days, in 30 days and in any number of days you pick, each with its on-track range, so after a weigh-in you can see where you need to be next week
   - a goal for either your **weight** or your **body fat %**: pick the goal and a date to get a weekly and daily guide, the pace you need from today to finish on time, and whether you're on track, ahead or behind. Setting one kind replaces the other
   - about you: sex, age, height, activity level and units, used to estimate the calories you burn in a day
   - daily nutrition: calories either **from my plan** (they follow your goal) or **set my own**, split into grams:
     - Balanced: 30% protein, 50% carbs, 20% fat
     - Custom: enter grams and get the calories (protein and carbs 4 kcal/g, fat 9 kcal/g)
   - sodium, sugar and fiber goals: worked out for you unless you type your own (leave a box blank to use the worked-out amount). Fiber is a goal of 14 g per 1,000 kcal and sugar a limit of 10% of calories, both from your plan's daily calories (your height, weight, age, sex and activity). Sodium is a limit of 2,300 mg, which health guidelines set by age (everyone 14 and older), not body size
-- **My Foods**: your most-logged foods first (here and in the + menu), with the buttons and search pinned at the top. Save foods with calories, protein, carbs, fat, sodium, sugar and fiber per serving, a food emoji icon (only food and drink emojis are allowed), and a **default portion** that's filled in each time you log the food. Search matches the food's name or its icon ("apple" finds foods marked 🍎).
+- **My Foods**: your most-logged foods first (here and in the + menu), with the buttons and search pinned at the top. Tap **+** on a food to log it (to the day open on Today) without leaving the list; tap the food itself to edit it. Save foods with calories, protein, carbs, fat, sodium, sugar and fiber per serving, a food emoji icon (only food and drink emojis are allowed), and a **default portion** that's filled in each time you log the food. Search matches the food's name or its icon ("apple" finds foods marked 🍎).
 - **Portion calculator**: log in servings or in any unit that fits the food:
   - weight: g, oz, lb, kg
   - volume: tsp, tbsp, fl oz, cup, pint, quart, gallon, ml, L
@@ -41,7 +42,7 @@ All of this lives in [`js/plan.js`](js/plan.js), with tests in `tests/plan.test.
 - **Your plan** runs from your 7-day average on the day you set the goal to the goal and its date. That starting point is worked out from your weigh-ins, the same way as your current average, so a new goal starts on track, and weigh-ins you add later for earlier days (or that sync from another device) move it too. "From today" is the pace still needed to finish on time, so if you fall behind or get ahead, the calories adjust.
 - **Body fat goals** turn into a weight to aim for: what you'd weigh at the goal body fat if your lean mass (everything but fat) stays the same. The calories aim for that weight by the goal date, and update as new readings come in.
 - **Daily calories** = calories burned ± about 7,700 kcal per kg (3,500 per lb) of change per week, spread over 7 days, at whatever pace your goal needs. They never go below 1,500 (men) or 1,200 (women) unless you burn less than that.
-- **On track** means you're within normal day-to-day noise of where the plan says you should be today: the larger of 0.25 kg and 0.3% of your weight, or 0.5 points of body fat.
+- **On track** means your weigh-ins over the last 7 days were, on average, within the on-track range of where the plan had you on each of those days: 1% of your weight either way (at least 0.5 kg), or 1 point of body fat. Each weigh-in is compared with the plan on its own day, so the 7-day average isn't judged against where the plan is today (on a fast plan it would always look a few days behind), and one heavy morning only moves you by its share of the week.
 
 These are estimates, not medical advice.
 

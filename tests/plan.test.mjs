@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   restingCalories, maintenance, trendAt, bodyFatAt, goalProgress, calorieTarget, daysBetween, addDays, suggestedExtras,
-  normalizeGoal, goalRecord, goalStart, weightTolerance, BODY_FAT_TOLERANCE, weightAtBodyFat,
+  normalizeGoal, goalRecord, goalStart, planAt, weightBand, BODY_FAT_BAND, weightAtBodyFat,
   kgToLb, lbToKg, cmFromFeetInches, feetInchesFromCm,
 } from '../js/plan.js';
 
@@ -36,6 +36,7 @@ test('trend weight is the 7-day average, body fat the latest in 30 days', () => 
     { date: '2026-11-07', kg: 78.5 },
   ];
   close(trendAt(ws, '2026-11-07').kg, (80 + 79 + 78.5) / 3);
+  assert.deepEqual(trendAt(ws, '2026-11-07').readings.map((r) => r.date), ['2026-11-01', '2026-11-05', '2026-11-07']);
   close(trendAt(ws, '2026-11-10').kg, (79 + 78.5) / 2);
   assert.equal(trendAt(ws, '2026-11-10').bodyFat, 22);
   assert.equal(trendAt(ws, '2026-12-15').bodyFat, null); // too old
@@ -60,28 +61,60 @@ test('body fat is smoothed like weight', () => {
   assert.equal(bodyFatAt(ws, '2026-09-30'), null);
 });
 
+test('the plan line', () => {
+  const goal = { start: 90, startDate: '2026-11-01', target: 85, targetDate: '2026-12-01' }; // 30 days
+  assert.equal(planAt(goal, '2026-11-01'), 90);
+  close(planAt(goal, '2026-11-16'), 87.5);
+  assert.equal(planAt(goal, '2026-12-01'), 85);
+  assert.equal(planAt(goal, '2027-01-15'), 85); // holds at the goal afterwards
+  assert.equal(planAt(goal, '2026-10-28'), 90); // before the start: the average you started from
+});
+
 test('goal progress: plan, needed rate and status', () => {
   const goal = { start: 90, startDate: '2026-11-01', target: 85, targetDate: '2026-12-01' }; // 30 days
-  const tol = weightTolerance(87.5);
-  const onTrack = goalProgress(goal, 87.5, '2026-11-16', tol);
+  const on = (date, value) => [{ date, value }]; // one weigh-in
+  const band = weightBand(87.5); // 0.875 kg
+  const onTrack = goalProgress(goal, on('2026-11-16', 87.5), '2026-11-16', band);
   close(onTrack.planPerDay, -5 / 30);
   close(onTrack.expected, 87.5);
   assert.equal(onTrack.status, 'on-track');
   assert.equal(onTrack.daysLeft, 15);
-  const behind = goalProgress(goal, 88.5, '2026-11-16', tol);
+  const behind = goalProgress(goal, on('2026-11-16', 88.5), '2026-11-16', band);
   assert.equal(behind.status, 'behind');
+  close(behind.diff, 1);
   close(behind.neededPerDay, (85 - 88.5) / 15);
-  assert.equal(goalProgress(goal, 86.5, '2026-11-16', tol).status, 'ahead');
-  assert.equal(goalProgress(goal, 84.9, '2026-11-16', tol).status, 'reached');
-  assert.equal(goalProgress(goal, 86, '2026-12-03', tol).status, 'overdue');
+  assert.equal(goalProgress(goal, on('2026-11-16', 86.5), '2026-11-16', band).status, 'ahead');
+  assert.equal(goalProgress(goal, on('2026-11-16', 84.9), '2026-11-16', band).status, 'reached');
+  assert.equal(goalProgress(goal, on('2026-12-03', 86), '2026-12-03', band).status, 'overdue');
   const gain = { start: 60, startDate: '2026-11-01', target: 63, targetDate: '2026-12-31' };
-  assert.equal(goalProgress(gain, 60.2, '2026-12-01', weightTolerance(60.2)).status, 'behind'); // should be ~61.5 by now
+  assert.equal(goalProgress(gain, on('2026-12-01', 60.2), '2026-12-01', weightBand(60.2)).status, 'behind'); // should be ~61.5 by now
   // body fat, in percentage points
   const bf = { start: 25, startDate: '2026-11-01', target: 18, targetDate: '2027-01-10' }; // 70 days, 0.1 a day
-  assert.equal(goalProgress(bf, 21.7, '2026-12-06', BODY_FAT_TOLERANCE).status, 'on-track'); // plan says 21.5
-  assert.equal(goalProgress(bf, 22.2, '2026-12-06', BODY_FAT_TOLERANCE).status, 'behind');
-  assert.equal(goalProgress(bf, 20.8, '2026-12-06', BODY_FAT_TOLERANCE).status, 'ahead');
-  close(goalProgress(bf, 22.2, '2026-12-06', BODY_FAT_TOLERANCE).neededPerDay, (18 - 22.2) / 35);
+  assert.equal(goalProgress(bf, on('2026-12-06', 22.3), '2026-12-06', BODY_FAT_BAND).status, 'on-track'); // plan says 21.5
+  assert.equal(goalProgress(bf, on('2026-12-06', 22.7), '2026-12-06', BODY_FAT_BAND).status, 'behind');
+  assert.equal(goalProgress(bf, on('2026-12-06', 20.3), '2026-12-06', BODY_FAT_BAND).status, 'ahead');
+  close(goalProgress(bf, on('2026-12-06', 22.7), '2026-12-06', BODY_FAT_BAND).neededPerDay, (18 - 22.7) / 35);
+});
+
+test('on track allows for day-to-day swings, and the 7-day average is compared fairly', () => {
+  assert.equal(weightBand(93), 0.93); // 1% of your weight: 2.05 lb at 205 lb
+  assert.equal(weightBand(40), 0.5); // at least 0.5 kg
+  // Losing 1 kg a week, weighing in every day exactly on plan.
+  const goal = { start: 100, startDate: '2026-11-01', target: 90, targetDate: '2027-01-10' }; // 70 days
+  const week = [...Array(7)].map((_, i) => addDays('2026-11-15', i)); // Nov 15–21
+  const onPlan = week.map((date) => ({ date, value: planAt(goal, date) }));
+  const today = '2026-11-21';
+  const p = goalProgress(goal, onPlan, today, weightBand(98));
+  close(p.diff, 0); // dead on plan...
+  assert.equal(p.status, 'on-track');
+  assert.ok(p.current - planAt(goal, today) > 0.4); // ...though the average trails today's plan by 3 days' worth
+  // One morning 0.9 kg (2 lb) heavy doesn't knock you off track, even as the week's only weigh-in.
+  const heavy = onPlan.map((r, i) => (i === 6 ? { ...r, value: r.value + 0.9 } : r));
+  assert.equal(goalProgress(goal, heavy, today, weightBand(98)).status, 'on-track');
+  assert.equal(goalProgress(goal, heavy.slice(6), today, weightBand(98)).status, 'on-track');
+  // A whole week 1.2 kg over is behind.
+  const over = onPlan.map((r) => ({ ...r, value: r.value + 1.2 }));
+  assert.equal(goalProgress(goal, over, today, weightBand(98)).status, 'behind');
 });
 
 test('saved goals: weight goals keep their old shape, body fat goals are new', () => {
@@ -108,8 +141,10 @@ test('a goal starts from the 7-day average on its start date', () => {
   ];
   close(goalStart(goal, ws), lb(205.3), 0.001);
   const today = { ...goal, start: goalStart(goal, ws) };
-  const current = trendAt(ws.slice(0, 4), '2026-11-25').kg;
-  assert.equal(goalProgress(today, current, '2026-11-25', weightTolerance(current)).status, 'on-track');
+  const trend = trendAt(ws.slice(0, 4), '2026-11-25');
+  const p = goalProgress(today, trend.readings, '2026-11-25', weightBand(trend.kg));
+  assert.equal(p.status, 'on-track');
+  close(p.diff, 0); // exactly on plan the day it starts
   // body fat goals use the body fat average
   const bfGoal = { metric: 'bodyFat', start: 30, target: 22, startDate: '2026-11-25', targetDate: '2027-02-23' };
   close(goalStart(bfGoal, [{ date: '2026-11-24', kg: 90, bodyFat: 26 }, { date: '2026-11-25', kg: 90, bodyFat: 25 }]), 25.5);

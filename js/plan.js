@@ -35,12 +35,15 @@ export const addDays = (key, n) => new Date(utc(key) + n * DAY).toISOString().sl
 // before that), so a salty dinner doesn't look like a setback. Body fat: smoothed the same way, but only
 // from readings in the 30 days up to `date` (an old reading says little about today's body).
 // `weights` ({ date, kg, bodyFat }) must be sorted oldest first.
+// `readings` ({ date, value }) are the weigh-ins behind the average, for comparing with a plan.
 export function trendAt(weights, date) {
   const upTo = weights.filter((w) => w.date <= date);
   if (!upTo.length) return null;
+  const readings = weekReadings(upTo, date, (w) => w.kg);
   const bf = bodyFatAt(weights, date);
   return {
-    kg: weekAverage(upTo, date, (w) => w.kg),
+    kg: mean(readings.map((r) => r.value)),
+    readings,
     bodyFat: bf && bf.lastDate >= addDays(date, -29) ? bf.pct : null,
     lastDate: upTo[upTo.length - 1].date,
   };
@@ -51,16 +54,19 @@ export function trendAt(weights, date) {
 export function bodyFatAt(weights, date) {
   const upTo = weights.filter((w) => w.date <= date && w.bodyFat > 0);
   if (!upTo.length) return null;
-  return { pct: weekAverage(upTo, date, (w) => w.bodyFat), lastDate: upTo[upTo.length - 1].date };
+  const readings = weekReadings(upTo, date, (w) => w.bodyFat);
+  return { pct: mean(readings.map((r) => r.value)), readings, lastDate: upTo[upTo.length - 1].date };
 }
 
-// Average of `value` over the rows in the 7 days up to `date`, or the last row if none are that recent.
-function weekAverage(rows, date, value) {
+// The rows in the 7 days up to `date` (or the last row, if none are that recent) as { date, value }.
+// `rows` are sorted oldest first and none is after `date`.
+function weekReadings(rows, date, value) {
   const weekStart = addDays(date, -6);
   const week = rows.filter((w) => w.date >= weekStart);
-  const used = week.length ? week : [rows[rows.length - 1]];
-  return used.reduce((sum, w) => sum + value(w), 0) / used.length;
+  return (week.length ? week : [rows[rows.length - 1]]).map((w) => ({ date: w.date, value: value(w) }));
 }
+
+const mean = (xs) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
 
 // Resting energy per day: Katch-McArdle when body fat is known (it uses lean mass),
 // otherwise Mifflin-St Jeor from sex, age, height and weight.
@@ -109,29 +115,42 @@ export function goalStart(goal, weights) {
   return at > 0 ? at : goal.start;
 }
 
-// How far from the plan still counts as on track: normal day-to-day noise.
-export const weightTolerance = (kg) => Math.max(0.25, kg * 0.003);
-export const BODY_FAT_TOLERANCE = 0.5; // percentage points
+// The on-track range: how far either side of the plan still counts as on track, because weight
+// moves around from day to day (water, salt, food still in you). 1% of your weight, at least 0.5 kg;
+// body fat scales wander too, so 1 point for body fat.
+export const weightBand = (kg) => Math.max(0.5, kg * 0.01);
+export const BODY_FAT_BAND = 1; // percentage points
 
-// Where you stand against a goal on `today`, with `current` in the goal's unit (kg or %).
+// Where the plan has you on `date`: a straight line from the start to the goal, then the goal once its
+// date has passed. Before the start it's the start, the average you began from.
+export function planAt(goal, date) {
+  const totalDays = Math.max(1, daysBetween(goal.startDate, goal.targetDate));
+  const t = Math.min(Math.max(daysBetween(goal.startDate, date), 0), totalDays);
+  return goal.start + ((goal.target - goal.start) / totalDays) * t;
+}
+
+// Where you stand against a goal on `today`. `readings` ({ date, value } in the goal's unit: kg or %)
+// are the ones behind your current 7-day average. Each is compared with where the plan had you on its
+// own day and the gaps averaged: comparing the 7-day average (which trails a few days behind on a moving
+// plan) with where the plan is today would always look a few days behind, and averaging means one heavy
+// morning only moves you by its share of the week. Within `band` of the plan counts as on track.
 // Rates are per day; negative means going down.
-export function goalProgress(goal, current, today, tolerance) {
+export function goalProgress(goal, readings, today, band) {
+  const current = mean(readings.map((r) => r.value));
   const totalDays = Math.max(1, daysBetween(goal.startDate, goal.targetDate));
   const losing = goal.target < goal.start;
   const planPerDay = (goal.target - goal.start) / totalDays;
-  const elapsed = Math.min(Math.max(daysBetween(goal.startDate, today), 0), totalDays);
-  const expected = goal.start + planPerDay * elapsed;
+  const diff = mean(readings.map((r) => r.value - planAt(goal, r.date))); // positive = above the plan
   const daysLeft = daysBetween(today, goal.targetDate);
   const remaining = goal.target - current;
   const reached = losing ? current <= goal.target : current >= goal.target;
   const neededPerDay = daysLeft > 0 ? remaining / daysLeft : 0;
-  const diff = current - expected; // positive = above where the plan says you'd be today
   let status;
   if (reached) status = 'reached';
   else if (daysLeft <= 0) status = 'overdue';
-  else if (Math.abs(diff) <= tolerance) status = 'on-track';
+  else if (Math.abs(diff) <= band) status = 'on-track';
   else status = (losing ? diff > 0 : diff < 0) ? 'behind' : 'ahead';
-  return { losing, totalDays, daysLeft, planPerDay, neededPerDay, expected, diff, remaining, status };
+  return { current, losing, totalDays, daysLeft, planPerDay, neededPerDay, expected: current - diff, diff, band, remaining, status };
 }
 
 // What you'd weigh at `targetPct` body fat if your lean mass (everything but fat) stays the same.
