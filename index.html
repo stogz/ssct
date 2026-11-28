@@ -32,6 +32,7 @@
 </head>
 <body>
   <header class="topbar">
+    <button type="button" id="streakBtn" class="streak" aria-label="Tracking streak"><span class="icon icon-fire" aria-hidden="true"></span><span id="streakDays">0</span></button>
     <h1 id="title"></h1>
     <div id="datenav" class="datenav">
       <button id="prevDay" aria-label="Previous day">‹</button>
@@ -88,10 +89,15 @@
           <button class="btn primary grow" id="newFoodBtn">+ New food</button>
           <button class="btn" id="scanFoodBtn"><span class="icon icon-camera" aria-hidden="true"></span>Scan label</button>
         </div>
-        <input type="search" id="foodSearch" class="search" placeholder="Search my foods">
+        <input type="search" id="foodSearch" class="search" placeholder="Search foods" aria-label="Search your foods and the USDA food list">
       </div>
       <ul id="foodList" class="list"></ul>
-      <p id="emptyFoods" class="empty">No saved foods yet. Add one or scan a label.</p>
+      <p id="emptyFoods" class="empty">No saved foods yet. Add one, scan a label, or search above to find one in the USDA food list.</p>
+      <section class="usda" id="foodsUsda" hidden>
+        <h3 class="list-head">USDA foods</h3>
+        <ul class="list" data-usda-list></ul>
+        <p class="muted small" data-usda-status></p>
+      </section>
     </section>
 
     <!-- HISTORY -->
@@ -126,6 +132,30 @@
         <div class="chart" id="weightChart"></div>
         <div class="legend" id="chartLegend"></div>
         <p class="empty" id="chartEmpty" hidden></p>
+      </div>
+      <div class="card advice" id="adviceCard" hidden>
+        <h2 class="card-title">Adjust your plan?</h2>
+        <p id="adviceText"></p>
+        <div id="adviceOptions"></div>
+        <p class="muted small" id="adviceNote"></p>
+      </div>
+      <div class="card" id="projectionCard" hidden>
+        <h2 class="card-title" id="projectionTitle">Projected weight</h2>
+        <div class="proj-tiles" id="projectionList">
+          <div class="proj-tile" data-days="7">
+            <div class="proj-when">In 7 days <span data-date></span></div>
+            <div class="proj-value" data-value></div>
+            <div class="proj-detail" data-change></div>
+            <div class="proj-detail" data-range></div>
+          </div>
+          <div class="proj-tile" data-days="30">
+            <div class="proj-when">In 30 days <span data-date></span></div>
+            <div class="proj-value" data-value></div>
+            <div class="proj-detail" data-change></div>
+            <div class="proj-detail" data-range></div>
+          </div>
+        </div>
+        <p class="muted small" id="projectionNote"></p>
       </div>
       <div class="card">
         <h2 class="card-title">Goal</h2>
@@ -283,7 +313,7 @@
         </div>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
-      <p class="credits muted small">Version 9 · Icons by <a href="https://www.streamlinehq.com" target="_blank" rel="noopener">Streamline</a></p>
+      <p class="credits muted small">Version 11 · Icons by <a href="https://www.streamlinehq.com" target="_blank" rel="noopener">Streamline</a> · Food data from <a href="https://fdc.nal.usda.gov" target="_blank" rel="noopener">USDA FoodData Central</a></p>
     </section>
   </main>
 
@@ -310,9 +340,16 @@
       <button class="tile" id="scanAddBtn"><span class="icon icon-camera" aria-hidden="true"></span>Scan label</button>
       <button class="tile" id="logWeightBtn"><span class="icon icon-scale" aria-hidden="true"></span>Log weight</button>
     </div>
-    <input type="search" id="addSearch" class="search" placeholder="Search my foods">
-    <ul id="addList" class="list compact"></ul>
-    <p id="addEmpty" class="empty">No saved foods yet.</p>
+    <input type="search" id="addSearch" class="search" placeholder="Search foods" aria-label="Search your foods and the USDA food list">
+    <div class="results" id="addResults">
+      <ul id="addList" class="list"></ul>
+      <p id="addEmpty" class="empty">No saved foods yet. Search to find one in the USDA food list.</p>
+      <section class="usda" id="addUsda" hidden>
+        <h3 class="list-head">USDA foods</h3>
+        <ul class="list" data-usda-list></ul>
+        <p class="muted small" data-usda-status></p>
+      </section>
+    </div>
   </dialog>
 
   <!-- FOOD EDITOR -->
@@ -418,6 +455,7 @@
         <div><b id="pvFat">0</b><small>fat</small></div>
       </div>
       <p class="muted small pv-extras" id="pvExtras" hidden></p>
+      <label class="check" id="portionSaveRow" hidden><input type="checkbox" name="saveFood"> Save to My Foods</label>
       <div class="row gap">
         <button type="button" class="btn danger" id="deleteEntryBtn"><span class="icon icon-trash" aria-hidden="true"></span>Remove</button>
         <button type="submit" class="btn primary grow" id="portionSubmitBtn">Add</button>

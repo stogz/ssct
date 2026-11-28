@@ -7,6 +7,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:sync": "firebase emulators:exec --only auth,firestore --project demo-ssct \"node tests/e2e/sync.e2e.cjs\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-ssct",
+    "usda": "node --max-old-space-size=6144 scripts/build-usda.mjs",
     "vendor": "esbuild scripts/firebase-entry.js --bundle --format=esm --platform=browser --target=es2020 --minify --legal-comments=eof --outfile=js/vendor/firebase.js"
   },
   "devDependencies": {

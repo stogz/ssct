@@ -210,6 +210,25 @@ async function adminList(path) {
     .then(() => true).catch(() => false);
   check(extrasOnB && fiberGoalOnB, "A's fiber switch and goal reached B");
 
+  // ---------- A food from the USDA list keeps its portions ----------
+  await A.page.click('.tabs [data-view=today]');
+  await A.page.click('#fab');
+  await A.page.fill('#addSearch', 'baby carrot');
+  await A.page.waitForSelector('#addUsda li', { timeout: 20000 });
+  await A.page.click('#addUsda li');
+  await A.page.selectOption('#portionForm [name=unit]', 'portion:medium');
+  await A.page.fill('#portionForm [name=amount]', '8');
+  await A.page.check('#portionForm [name=saveFood]');
+  await A.page.click('#portionSubmitBtn');
+  const usdaOnB = await B.page.waitForFunction(async () => {
+    const { db } = await import('/js/db.js');
+    const food = (await db.allFoods()).find((f) => f.name === 'Carrots, baby, raw');
+    const entry = (await db.allEntries()).find((e) => e.name === 'Carrots, baby, raw');
+    return food?.usda && food.portions?.length === 2 && food.portions[0].name === 'medium' && food.portions[0].grams === 10
+      && entry?.unit === 'portion:medium' && entry.amount === 8 && entry.food.portions?.length === 2;
+  }, null, { timeout: 20000, polling: 500 }).then(() => true).catch(() => false);
+  check(usdaOnB, "A's USDA food (with its portions) and its entry in \"8 medium\" reached B");
+
   // ---------- Security rules: another user can't read A's data ----------
   const signUp = await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
     method: 'POST',
